@@ -1,0 +1,29 @@
+.calendar-container {
+  display: flex;
+  flex-direction: column;
+  min-height: 480px;
+  height: auto;
+  margin-bottom: 2rem;
+}
+
+/* Add debug class if needed */
+.debug-grid .calendar-grid {
+  border: 1px dashed red;
+}
+
+.debug-grid .calendar-cell,
+.debug-grid .calendar-cell-empty {
+  border: 1px dashed blue;
+}
+
+@media (min-width: 640px) {
+  .calendar-container {
+    min-height: 520px;
+  }
+}
+
+@media (min-width: 768px) {
+  .calendar-container {
+    min-height: 600px;
+  }
+}

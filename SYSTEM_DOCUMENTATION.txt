@@ -1,0 +1,700 @@
+================================================================================
+                    SUBSCRIPTION MANAGER - COMPLETE SYSTEM DOCUMENTATION
+================================================================================
+
+This document provides comprehensive documentation for implementing a mobile app
+that uses the same authentication and subscription management system.
+
+================================================================================
+1. DATABASE CONFIGURATION
+================================================================================
+
+Database: MongoDB
+Database Name: subscription_manager
+Connection: mongodb://localhost:27017/subscription_manager
+
+Main Collections:
+- users: User accounts and authentication data
+- subscriptions: Subscription records and billing information
+- categories: Subscription categories
+- servicecaches: Cached service metadata for icons/logos
+
+================================================================================
+2. AUTHENTICATION SYSTEM
+================================================================================
+
+2.1 USER SCHEMA STRUCTURE
+--------------------------
+
+Basic Information:
+- firstName (required, 2-50 chars)
+- lastName (required, 2-50 chars) 
+- email (required, unique, validated)
+- password (required, min 8 chars, bcrypt hashed, excluded from queries)
+
+Security & Verification:
+- isEmailVerified (Boolean, default: false)
+- emailVerificationToken & emailVerificationExpires
+- isActive (Boolean, default: true)
+- role (enum: 'user', 'admin', 'premium', default: 'user')
+- passwordResetToken & passwordResetExpires
+- passwordChangedAt
+- loginAttempts & lockUntil (account locking after 5 failed attempts)
+
+OAuth Integration:
+- providers (array supporting 'google', 'github', 'local')
+- Each provider has: provider, providerId, email, displayName
+
+User Preferences & Profile:
+- avatar, timezone (default: UTC), currency (default: USD)
+- preferences (theme, notifications, dashboard settings)
+- subscription (plan details, Stripe integration)
+- lastLogin, lastActiveAt, loginHistory
+
+2.2 REGISTRATION PROCESS
+------------------------
+
+Endpoint: POST /api/auth/register
+
+Request Body:
+{
+  "firstName": "John",
+  "lastName": "Doe",
+  "email": "john@example.com", 
+  "password": "SecurePass123!",
+  "confirmPassword": "SecurePass123!",
+  "agreedToTerms": true
+}
+
+Validation Process:
+1. Rate Limiting: Max 5 attempts per 15 minutes per IP
+2. Input Validation:
+   - All fields required: firstName, lastName, email, password, confirmPassword
+   - Must agree to terms
+   - Passwords must match
+   - Email format validation
+   - Password strength validation (8+ chars, upper/lower case, number, special char)
+3. Database Checks:
+   - Check if email already exists
+4. User Creation:
+   - Hash password with bcrypt (12 rounds)
+   - Create user with isEmailVerified: true (for demo, normally false)
+   - Set provider as 'local'
+   - Generate JWT token
+   - Set HTTP-only authentication cookie
+   - Record login history
+
+2.3 LOGIN PROCESS
+-----------------
+
+Endpoint: POST /api/auth/login
+
+Request Body:
+{
+  "email": "john@example.com",
+  "password": "SecurePass123!"
+}
+
+Authentication Process:
+1. Rate Limiting: Max 10 attempts per 15 minutes per IP
+2. Input Validation:
+   - Email and password required
+   - Email format validation
+3. Database Checks:
+   - Find user by email (case insensitive)
+   - Check if account is locked (after 5 failed attempts, locked for 2 hours)
+   - Check if account is active
+   - Verify password with bcrypt
+4. Security Measures:
+   - Increment login attempts on failure
+   - Reset login attempts on success
+   - Update last login and active timestamp
+   - Record login history (IP, user agent, timestamp)
+5. Token Generation:
+   - JWT token with user ID, expires in 7 days
+   - HTTP-only secure cookie
+   - Run monthly renewal update check
+
+2.4 AUTHENTICATION VERIFICATION
+-------------------------------
+
+Endpoint: GET /api/auth/me
+
+Verification Process:
+1. Token Validation:
+   - Extract token from HTTP-only cookie
+   - Verify JWT signature and expiration
+   - Check if user exists and is active
+   - Verify account isn't locked
+   - Check if password was changed after token issuance
+2. User Data:
+   - Return sanitized user object (no sensitive data)
+   - Update last active timestamp
+
+2.5 SECURITY FEATURES
+---------------------
+
+Password Security:
+- Minimum 8 characters
+- Must contain: uppercase, lowercase, number, special character
+- Bcrypt hashing with 12 rounds
+- Password change tracking
+
+Account Protection:
+- Account locking after 5 failed login attempts (2 hours)
+- Rate limiting on registration and login endpoints
+- IP-based attempt tracking
+- Password reset tokens with expiration
+- Email verification system
+
+JWT & Cookie Security:
+- HTTP-only cookies (prevents XSS)
+- Secure flag in production
+- SameSite: strict
+- 7-day expiration
+- Token invalidation on password change
+
+================================================================================
+3. SUBSCRIPTION MANAGEMENT SYSTEM
+================================================================================
+
+3.1 SUBSCRIPTION SCHEMA STRUCTURE
+----------------------------------
+
+Core Fields:
+- userId (ObjectId) - Links to user
+- serviceName (String, required) - Service name
+- serviceUrl, paymentUrl - Service URLs
+- serviceLogo - Icon/logo URL
+- category (ObjectId) - Reference to category
+- cost: { amount, currency } - Pricing info
+- billingCycle (enum: 'weekly', 'monthly', 'quarterly', 'yearly', 'lifetime', 'trial')
+
+Date Management:
+- startDate - When subscription started
+- nextBillingDate - Next payment due
+- endDate - For cancelled subscriptions
+- timezone (default: 'Asia/Kolkata')
+
+Status & Control:
+- status (enum: 'active', 'canceled', 'paused', 'expired')
+- canceledAt, cancelEffectiveDate - Cancellation info
+- autoRenewal (Boolean)
+- events[] - History of actions (CREATED, RENEWED, CANCELED, RESUMED, PAUSED)
+
+Additional Features:
+- trial: { isTrialActive, trialEndDate, trialDuration }
+- reminderDays (1-30, default: 3)
+- paymentMethod (enum: credit_card, paypal, etc.)
+- tags[] - For organization
+- notes (up to 1000 chars)
+- billingHistory[] - Payment records
+
+3.2 SUBSCRIPTION MANAGEMENT APIS
+---------------------------------
+
+CREATE SUBSCRIPTION: POST /api/subscriptions
+
+Request Body:
+{
+  "serviceName": "Netflix",
+  "cost": 15.99,
+  "currency": "USD",
+  "billingCycle": "monthly", 
+  "category": "Entertainment",
+  "date": "2025-09-15",
+  "serviceLogo": "https://cdn.simpleicons.org/netflix",
+  "trialDays": 7
+}
+
+Process:
+- Validates required fields (serviceName, cost, billingCycle, date)
+- Finds/creates category automatically
+- Calculates next billing date based on cycle
+- Handles trial subscriptions with custom duration
+- Records creation event
+
+UPDATE SUBSCRIPTION: PUT /api/subscriptions/[id]
+
+Features:
+- Updates any subscription field
+- Recalculates billing dates on cycle/date changes
+- Handles trial-to-paid conversions
+- Maintains event history
+
+CANCEL SUBSCRIPTION: POST /api/subscriptions/[id]/cancel
+
+Request Body:
+{
+  "mode": "IMMEDIATE|PERIOD_END|CUSTOM",
+  "cancelEffectiveDate": "2025-10-15", // For CUSTOM mode
+  "cancelReason": "Too expensive"
+}
+
+Cancellation Modes:
+- IMMEDIATE: Cancel today
+- PERIOD_END: Cancel at end of current billing period
+- CUSTOM: Cancel on specific date
+
+Process:
+- Sets status to 'canceled'
+- Records canceledAt and cancelEffectiveDate
+- Adds CANCELED event to history
+- Supports cancel reasons
+
+PAUSE SUBSCRIPTION: POST /api/subscriptions/[id]/pause
+
+Features:
+- Changes status to 'paused'
+- Prevents billing continuation
+- Records PAUSED event
+- Can only pause active subscriptions
+
+RESUME/UNPAUSE: POST /api/subscriptions/[id]/unpause
+
+Process:
+- Changes status back to 'active'
+- Records RESUMED event
+- Validates subscription was paused
+
+DELETE SUBSCRIPTION: DELETE /api/subscriptions/[id]
+
+Rules:
+- Only allows deletion of canceled subscriptions
+- Permanent removal from database
+- Security measure to prevent accidental deletions
+
+GET SUBSCRIPTIONS: GET /api/subscriptions
+
+Returns:
+- All user's subscriptions with populated categories
+- Sorted by creation date (newest first)
+- Includes calculated virtual fields (monthlyCost, daysUntilBilling, etc.)
+
+3.3 STATUS MANAGEMENT
+---------------------
+
+Active Subscription:
+- Regular billing continues
+- Shows all future billing dates
+- Full functionality available
+
+Paused Subscription:
+- Billing stopped temporarily
+- Visual indicators (grayscale, opacity)
+- Can be resumed anytime
+- Maintains all data
+
+Canceled Subscription:
+- cancelEffectiveDate determines when cancellation takes effect
+- Shows billing dates up to cancellation date
+- Cannot be billed after effective date
+- Can be resumed before effective date
+- Permanent deletion only allowed for canceled subscriptions
+
+Expired Subscription:
+- Automatically set for overdue subscriptions
+- Similar to canceled but different cause
+
+3.4 BILLING CYCLE CALCULATIONS
+------------------------------
+
+Billing Cycle Logic:
+- Weekly: Adds 7 days
+- Monthly: Same day next month (handles month-end properly)
+- Quarterly: Same day +3 months
+- Yearly: Same day next year
+- Lifetime: No recurring dates
+- Trial: Custom duration in days
+
+Next Billing Date Calculation:
+The system uses date-fns library for accurate date calculations:
+- Handles leap years
+- Manages month boundaries (e.g., Jan 31 -> Feb 28/29)
+- Timezone-aware calculations
+- Start-of-day normalization
+
+================================================================================
+4. CALENDAR DISPLAY SYSTEM
+================================================================================
+
+4.1 STACKED TILES DESIGN
+-------------------------
+
+The calendar uses a sophisticated stacked tile system for displaying subscriptions:
+
+Visual Features:
+- Overlapping Icons: Multiple subscription icons stack horizontally
+- Hover Animations: Tiles spread out and scale on hover
+- Status Indicators:
+  * Paused: Yellow pause icon overlay
+  * Canceled: Red X overlay
+  * Trial: Purple "Trial" badge
+- Drop Shadows: Multi-layered shadows for depth
+
+4.2 CALENDAR DATE MATCHING LOGIC
+---------------------------------
+
+The doesSubscriptionMatchCalendarDate() function:
+
+1. Checks Multiple Date Types:
+   - Start date
+   - Next billing date
+   - Recurring billing dates (calculated for 3-month window)
+
+2. Respects Cancellation:
+   - Shows dates before cancelEffectiveDate
+   - Hides future dates after cancellation
+   - Maintains billing history for canceled subscriptions
+
+3. Billing Cycle Calculations:
+   - Generates future billing dates within navigation window
+   - Stops at cancellation effective date
+   - Handles all billing cycles correctly
+
+4.3 DETAIL CARDS
+----------------
+
+On hover, detailed cards show:
+- Service icon and name
+- Cost and billing cycle
+- Status badges (trial, canceled, paused)
+- Cancellation dates
+- Total cost when multiple subscriptions
+
+4.4 RESPONSIVE DESIGN
+---------------------
+
+Icon Sizing:
+- Mobile (< 640px): 28px tiles, compact spacing
+- Tablet (640-768px): 36px tiles, medium spacing
+- Desktop (> 768px): 44px tiles, full spacing
+- Max 3 visible tiles with "+N" overflow counter
+
+Visual States:
+- Due Today: Special highlighting
+- Due Soon: Warning indicators (≤3 days)
+- Overdue: Red alerts
+- Upcoming: Standard display (≤7 days)
+- Normal: Regular appearance
+
+================================================================================
+5. ICON AND LOGO FETCHING SYSTEM
+================================================================================
+
+5.1 ICON FETCHING ARCHITECTURE
+-------------------------------
+
+ServiceIcon Component Priority:
+1. Direct URLs: Full HTTP/HTTPS URLs or base64 data URIs
+2. SimpleIcons CDN: Uses icon name to fetch from https://cdn.simpleicons.org/{iconName}
+3. Fallback: Colored initial letter with consistent brand color
+
+5.2 LOGO SERVICE PROVIDERS
+---------------------------
+
+Logo Providers (in priority order):
+1. Clearbit: https://logo.clearbit.com/{domain} (Highest quality)
+2. Google: https://www.google.com/s2/favicons?domain={domain}&sz=128 (Reliable)
+3. DuckDuckGo: https://icons.duckduckgo.com/ip3/{domain}.ico (Privacy-focused)
+4. Favicon.io: https://favicon.io/favicon/16x16/{domain} (Additional fallback)
+5. SimpleIcons: https://cdn.simpleicons.org/{iconName} (Brand icons)
+
+Fetching Process:
+- Try each provider in waterfall approach
+- Validate URLs with HEAD requests (3-second timeout)
+- Return first valid image URL found
+- Cache successful results
+
+5.3 KNOWN SERVICES DATABASE
+---------------------------
+
+Pre-defined database of 1300+ popular services including:
+
+Categories:
+- Entertainment & Streaming (Netflix, Disney+, Hulu, HBO Max, etc.)
+- Music & Audio (Spotify, Apple Music, Tidal, Amazon Music, etc.)
+- Productivity (Notion, Evernote, Todoist, Trello, etc.)
+- Development (GitHub, GitLab, Vercel, Heroku, etc.)
+- Design (Figma, Adobe Creative Suite, Canva, Sketch, etc.)
+- Cloud Storage (Dropbox, Google Drive, OneDrive, Box, etc.)
+- Communication (Slack, Discord, Zoom, Teams, etc.)
+- Finance (Stripe, PayPal, QuickBooks, Mint, etc.)
+
+Each service includes:
+- name: Display name
+- icon: SimpleIcons identifier
+- category: Default category
+- color: Brand color (hex)
+- domain: Primary domain for logo fetching
+- keywords: Search keywords array
+
+5.4 SERVICE SEARCH API
+----------------------
+
+Endpoint: GET /api/services/search?q=query&limit=10
+
+Search Strategy:
+1. Known Services Database: Fast local search with fuzzy matching
+2. Service Cache: Previously enriched custom services
+3. Combined Results: Merged and deduplicated
+
+Response Format:
+{
+  "success": true,
+  "data": [
+    {
+      "name": "Netflix",
+      "icon": "netflix", 
+      "logoUrl": "https://cdn.simpleicons.org/netflix",
+      "category": "Entertainment",
+      "color": "#E50914",
+      "domain": "netflix.com",
+      "isKnownService": true
+    }
+  ],
+  "total": 1,
+  "sources": {
+    "database": 1,
+    "cache": 0
+  }
+}
+
+5.5 SERVICE ENRICHMENT API
+---------------------------
+
+Endpoint: POST /api/services/enrich
+
+Request Body:
+{
+  "serviceName": "Netflix",
+  "websiteUrl": "https://netflix.com",
+  "description": "Streaming service",
+  "forceRefresh": false
+}
+
+Process:
+1. Check ServiceCache for previous enrichment
+2. Search known services database
+3. For unknown services:
+   - Extract domain from website URL
+   - Fetch logo using waterfall approach
+   - Auto-categorize using smart assignment
+   - Generate consistent brand color
+   - Cache results for future use
+
+5.6 SMART SERVICE INPUT COMPONENT
+----------------------------------
+
+Features:
+- Debounced Search: 300ms delay to avoid excessive API calls
+- Visual Previews: Shows service icons, categories, and colors
+- Keyboard Navigation: Arrow keys and Enter support
+- Auto-fill: Populates form data on selection
+- Custom Services: Allows adding unknown services
+
+5.7 ICON DISPLAY FEATURES
+--------------------------
+
+Status Indicators:
+- Paused Subscriptions: Grayscale filter + opacity reduction + yellow pause overlay
+- Canceled Subscriptions: Red X overlay + strikethrough text
+- Trial Subscriptions: Purple "Trial" badge
+- Error States: Fallback to colored initial letter
+
+Visual Effects:
+- Hover Animations: Scale and lift effects
+- Loading States: Skeleton loaders during fetch
+- Error Handling: Graceful fallback to initials
+- Caching: 30-day localStorage cache for performance
+
+Color Generation Algorithm:
+For services without known brand colors, generates consistent colors using:
+- Hash function based on service name
+- Predefined color palette (17 colors)
+- Consistent mapping ensures same service always gets same color
+
+5.8 CACHING STRATEGY
+--------------------
+
+Client-Side Caching:
+- localStorage: 30-day cache for logo URLs
+- Component State: Prevents re-fetching during session
+- Service Worker: Could be added for offline support
+
+Server-Side Caching:
+- ServiceCache Model: Database caching of enriched services
+- Known Services: Pre-loaded database eliminates API calls
+- Logo Validation: Cached results of URL validation
+
+================================================================================
+6. API ENDPOINTS FOR MOBILE INTEGRATION
+================================================================================
+
+6.1 AUTHENTICATION ENDPOINTS
+-----------------------------
+
+POST /api/auth/register - Create new user account
+POST /api/auth/login - User login
+GET /api/auth/me - Get current user info
+POST /api/auth/logout - User logout
+POST /api/auth/change-password - Change user password
+
+6.2 SUBSCRIPTION ENDPOINTS
+---------------------------
+
+GET /api/subscriptions - Get all user subscriptions
+POST /api/subscriptions - Create new subscription
+PUT /api/subscriptions/[id] - Update subscription
+DELETE /api/subscriptions/[id] - Delete subscription (canceled only)
+POST /api/subscriptions/[id]/cancel - Cancel subscription
+POST /api/subscriptions/[id]/pause - Pause subscription
+POST /api/subscriptions/[id]/unpause - Resume subscription
+POST /api/subscriptions/[id]/mark-paid - Mark as paid
+
+6.3 SERVICE ENDPOINTS
+---------------------
+
+GET /api/services/search?q=query - Search for services
+POST /api/services/enrich - Enrich service with metadata
+
+6.4 ICON URLS FOR MOBILE
+------------------------
+
+Direct Icon URLs:
+- SimpleIcons: https://cdn.simpleicons.org/{icon}
+- Clearbit: https://logo.clearbit.com/{domain}
+- Google: https://www.google.com/s2/favicons?domain={domain}&sz=128
+
+For mobile apps, you can:
+1. Use the service search API to get icon URLs
+2. Cache icons locally for offline use
+3. Implement the same fallback strategy (colored initials)
+
+================================================================================
+7. MOBILE APP IMPLEMENTATION CONSIDERATIONS
+================================================================================
+
+7.1 TOKEN HANDLING
+-------------------
+
+Since mobile apps can't use HTTP-only cookies:
+- Store JWT tokens in secure storage (Keychain/Keystore)
+- Send tokens via Authorization: Bearer <token> header
+- Implement token refresh mechanism
+- Add biometric authentication as additional layer
+
+7.2 OFFLINE SUPPORT
+--------------------
+
+Consider caching:
+- User subscription data
+- Service icons and metadata
+- Known services database (subset)
+- Sync when online
+
+7.3 PUSH NOTIFICATIONS
+----------------------
+
+The system supports reminder notifications:
+- reminderDays setting per subscription
+- lastNotificationSent tracking
+- Email system already configured
+- Mobile push can be added using the same logic
+
+7.4 DATA SYNCHRONIZATION
+------------------------
+
+Mobile app should:
+- Sync on app launch
+- Handle offline changes
+- Implement conflict resolution
+- Use optimistic updates for better UX
+
+================================================================================
+8. ENVIRONMENT CONFIGURATION
+================================================================================
+
+Required Environment Variables:
+- MONGODB_URI: Database connection string
+- JWT_SECRET: JWT signing secret
+- JWT_EXPIRE: Token expiration (default: 7d)
+- BCRYPT_ROUNDS: Password hashing rounds (default: 12)
+- RATE_LIMIT_WINDOW: Rate limiting window (default: 15m)
+- RATE_LIMIT_MAX_REQUESTS: Max requests per window (default: 100)
+
+Optional Variables:
+- EMAIL_* variables for email notifications
+- STRIPE_* variables for payment processing
+- GOOGLE_*/GITHUB_* for OAuth integration
+
+================================================================================
+9. SECURITY BEST PRACTICES
+================================================================================
+
+9.1 AUTHENTICATION SECURITY
+----------------------------
+
+- Strong password requirements (8+ chars, mixed case, numbers, symbols)
+- Account lockout after failed attempts
+- Rate limiting on auth endpoints
+- Secure token storage and transmission
+- Password change invalidates existing tokens
+
+9.2 API SECURITY
+----------------
+
+- All endpoints require authentication (except auth endpoints)
+- User data isolation (users can only access their own data)
+- Input validation and sanitization
+- SQL injection prevention (using mongoose)
+- XSS prevention (sanitized responses)
+
+9.3 DATA PROTECTION
+-------------------
+
+- Passwords are bcrypt hashed (never stored in plain text)
+- Sensitive fields excluded from queries by default
+- User data sanitization before sending responses
+- HTTPS in production (secure cookies)
+- Rate limiting to prevent abuse
+
+================================================================================
+10. ERROR HANDLING
+================================================================================
+
+10.1 COMMON ERROR RESPONSES
+----------------------------
+
+Authentication Errors:
+- 401: Not authenticated / Invalid token
+- 403: Insufficient permissions
+- 423: Account locked
+- 429: Rate limited
+
+Validation Errors:
+- 400: Invalid input data
+- 404: Resource not found
+- 409: Conflict (e.g., email already exists)
+
+Server Errors:
+- 500: Internal server error
+- 503: Service unavailable
+
+10.2 ERROR MESSAGE FORMAT
+--------------------------
+
+{
+  "success": false,
+  "message": "Human-readable error message",
+  "errors": ["Detailed validation errors"], // Optional
+  "code": "ERROR_CODE" // Optional
+}
+
+================================================================================
+
+This completes the comprehensive documentation for the Subscription Manager system.
+The mobile app can use all the same APIs and authentication flows described above,
+with appropriate adaptations for mobile token storage and UI/UX patterns.
+
+================================================================================

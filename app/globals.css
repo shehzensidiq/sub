@@ -1,0 +1,946 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --background: 0 0% 0%;
+    --foreground: 0 0% 100%;
+    --card: 0 0% 9.02%;
+    --card-foreground: 0 0% 100%;
+    --popover: 0 0% 9.02%;
+    --popover-foreground: 0 0% 100%;
+    --primary: 217 91% 60%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 0 0% 9.02%;
+    --secondary-foreground: 0 0% 100%;
+    --muted: 0 0% 9.02%;
+    --muted-foreground: 0 0% 63.9%;
+    --accent: 0 0% 9.02%;
+    --accent-foreground: 0 0% 100%;
+    --destructive: 0 62.8% 30.6%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 0 0% 14.9%;
+    --input: 0 0% 14.9%;
+    --ring: 217 91% 60%;
+    --radius: 0.5rem;
+  }
+
+  .light {
+    --background: 0 0% 100%;
+    --foreground: 0 0% 3.9%;
+    --card: 0 0% 100%;
+    --card-foreground: 0 0% 3.9%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 0 0% 3.9%;
+    --primary: 217 91% 60%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 0 0% 96.1%;
+    --secondary-foreground: 0 0% 9%;
+    --muted: 0 0% 96.1%;
+    --muted-foreground: 0 0% 45.1%;
+    --accent: 0 0% 96.1%;
+    --accent-foreground: 0 0% 9%;
+    --destructive: 0 84.2% 60.2%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 0 0% 89.8%;
+    --input: 0 0% 89.8%;
+    --ring: 217 91% 60%;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  body {
+    @apply bg-background text-foreground transition-colors duration-300;
+  }
+}
+
+@layer utilities {
+  /* Hide scrollbar utility class */
+  .scrollbar-hide {
+    /* Firefox */
+    scrollbar-width: none;
+    
+    /* Edge and IE */
+    -ms-overflow-style: none;
+  }
+  
+  /* Chrome, Safari and Opera */
+  .scrollbar-hide::-webkit-scrollbar {
+    display: none;
+  }
+
+  /* Enhanced skeleton loading animations */
+  .skeleton {
+    @apply animate-pulse bg-gray-300 dark:bg-gray-700 rounded;
+    background: linear-gradient(90deg, hsl(var(--muted)) 25%, hsl(var(--muted)/0.5) 50%, hsl(var(--muted)) 75%);
+    background-size: 200% 100%;
+    animation: shimmer 2s infinite;
+  }
+
+  @keyframes shimmer {
+    0% {
+      background-position: -200% 0;
+    }
+    100% {
+      background-position: 200% 0;
+    }
+  }
+
+  .skeleton-text {
+    @apply h-4 bg-gray-300 dark:bg-gray-700 rounded animate-pulse;
+  }
+
+  .skeleton-circle {
+    @apply w-8 h-8 bg-gray-300 dark:bg-gray-700 rounded-full animate-pulse;
+  }
+
+  /* Enhanced loading card with better skeleton */
+  .loading-card {
+    @apply bg-card border border-border rounded-xl p-6;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .loading-card::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: -100%;
+    width: 100%;
+    height: 100%;
+    background: linear-gradient(90deg, 
+      transparent 0%, 
+      rgba(255, 255, 255, 0.1) 50%, 
+      transparent 100%
+    );
+    animation: skeleton-loading 2s infinite;
+  }
+
+  @keyframes skeleton-loading {
+    0% {
+      left: -100%;
+    }
+    50% {
+      left: 100%;
+    }
+    100% {
+      left: 100%;
+    }
+  }
+
+  /* Enhanced loading calendar cells */
+  .loading-calendar-cell {
+    @apply bg-card border border-border rounded-lg;
+    width: 100%;
+    aspect-ratio: 1;
+    min-height: 40px;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .loading-calendar-cell::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: -100%;
+    width: 100%;
+    height: 100%;
+    background: linear-gradient(90deg, 
+      transparent 0%, 
+      rgba(37, 99, 235, 0.1) 50%, 
+      transparent 100%
+    );
+    animation: skeleton-loading 2s infinite;
+  }
+
+  @screen sm {
+    .loading-calendar-cell {
+      min-height: 50px;
+    }
+  }
+
+  @screen md {
+    .loading-calendar-cell {
+      min-height: 80px;
+    }
+  }
+
+  /* Loading modal content */
+  .loading-modal {
+    @apply space-y-6;
+  }
+
+  .loading-modal .skeleton {
+    background: linear-gradient(90deg, 
+      hsl(var(--muted)) 25%, 
+      hsl(var(--muted)/0.3) 50%, 
+      hsl(var(--muted)) 75%
+    );
+    background-size: 200% 100%;
+    animation: shimmer 1.5s infinite;
+  }
+
+  /* Enhanced empty state animations */
+  .empty-state {
+    @apply flex flex-col items-center justify-center py-12 px-6 text-center;
+    animation: fadeInUp 0.8s ease-out;
+  }
+
+  @keyframes fadeInUp {
+    from {
+      opacity: 0;
+      transform: translateY(30px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  .empty-state-icon {
+    @apply w-20 h-20 mb-6 text-muted-foreground;
+    animation: float 3s ease-in-out infinite;
+  }
+
+  @keyframes float {
+    0%, 100% {
+      transform: translateY(0px);
+    }
+    50% {
+      transform: translateY(-10px);
+    }
+  }
+
+  @screen sm {
+    .empty-state-icon {
+      @apply w-24 h-24;
+    }
+  }
+
+  /* Enhanced search loading */
+  .search-loading {
+    @apply flex items-center justify-center p-8;
+  }
+
+  .search-loading .spinner {
+    @apply w-8 h-8 border-2 border-primary border-t-transparent rounded-full animate-spin;
+  }
+
+  /* Landing page specific styles */
+  .hero-text {
+    font-size: clamp(2rem, 8vw, 4rem);
+    line-height: 1.1;
+  }
+
+  .hero-subtitle {
+    font-size: clamp(1.25rem, 4vw, 2rem);
+    line-height: 1.3;
+  }
+
+  .feature-card {
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  }
+
+  .feature-card:hover {
+    transform: translateY(-4px);
+  }
+
+  /* Responsive typography */
+  @screen sm {
+    .hero-text {
+      font-size: clamp(2.5rem, 6vw, 5rem);
+    }
+    
+    .hero-subtitle {
+      font-size: clamp(1.5rem, 3vw, 2.5rem);
+    }
+  }
+
+  @screen lg {
+    .hero-text {
+      font-size: clamp(3rem, 5vw, 6rem);
+    }
+    
+    .hero-subtitle {
+      font-size: clamp(2rem, 2.5vw, 3rem);
+    }
+  }
+
+  /* Mobile-first button styling */
+  .cta-button {
+    @apply px-8 py-4 text-lg font-semibold rounded-2xl transition-all duration-200;
+    min-height: 3.5rem;
+  }
+
+  @screen sm {
+    .cta-button {
+      @apply px-12 py-5 text-xl;
+      min-height: 4rem;
+    }
+  }
+
+  /* Header auth buttons */
+  .header-auth-separator {
+    @apply border-l border-border ml-4 pl-4;
+  }
+
+  .header-auth-button {
+    @apply px-4 py-2 text-sm font-medium transition-all duration-200;
+  }
+
+  .header-auth-button-primary {
+    @apply bg-primary hover:bg-primary/90 text-primary-foreground rounded-lg;
+  }
+
+  .header-auth-button-secondary {
+    @apply text-muted-foreground hover:text-foreground;
+  }
+
+  /* Mobile menu auth section */
+  .mobile-auth-section {
+    @apply border-t border-border pt-4 mt-2;
+  }
+
+  .mobile-auth-button {
+    @apply w-full px-4 py-3 font-medium transition-colors duration-200;
+  }
+
+  .mobile-auth-button-primary {
+    @apply bg-primary hover:bg-primary/90 text-primary-foreground rounded-lg text-center;
+  }
+
+  .mobile-auth-button-secondary {
+    @apply text-left text-muted-foreground hover:text-foreground;
+  }
+
+  /* Landing page sections */
+  .landing-section {
+    @apply py-16;
+  }
+
+  @screen sm {
+    .landing-section {
+      @apply py-20;
+    }
+  }
+
+  @screen lg {
+    .landing-section {
+      @apply py-32;
+    }
+  }
+
+  /* Fixed header backdrop */
+  .header-backdrop {
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    @apply bg-background/80;
+  }
+
+  /* Mobile menu animation */
+  .mobile-menu {
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+  }
+
+  /* Glass morphism effects */
+  .glass {
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    @apply bg-white/10 dark:bg-black/10 border border-white/20 dark:border-white/10;
+  }
+
+  /* Responsive calendar grid */
+  .calendar-grid {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    gap: 2px;
+    padding: 8px;
+    background: transparent;
+    height: auto;
+  }
+
+  @screen sm {
+    .calendar-grid {
+      gap: 4px;
+      padding: 12px;
+    }
+  }
+
+  @screen md {
+    .calendar-grid {
+      gap: 8px;
+      padding: 16px;
+    }
+  }
+
+  /* Responsive calendar cells */
+  .calendar-cell {
+    width: 100%;
+    aspect-ratio: 1;
+    min-height: 40px;
+    height: 100%; /* Ensure consistent height */
+    border-radius: 8px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+    cursor: pointer;
+    transition: all 0.3s ease;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+    @apply bg-card border border-border;
+  }
+
+  /* Empty calendar cell - completely transparent but maintains grid structure */
+  .calendar-cell-empty {
+    width: 100%;
+    aspect-ratio: 1;
+    min-height: 40px;
+    height: 100%; /* Ensure it takes full height of grid cell */
+    background: transparent;
+    border: none;
+    pointer-events: none;
+    visibility: hidden; /* Hide visually but maintain layout */
+  }
+
+  @screen sm {
+    .calendar-cell {
+      min-height: 50px;
+      border-radius: 10px;
+      box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+    }
+    
+    .calendar-cell-empty {
+      min-height: 50px;
+    }
+  }
+
+  @screen md {
+    .calendar-cell {
+      min-height: 80px;
+      border-radius: 12px;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+    }
+    
+    .calendar-cell-empty {
+      min-height: 80px;
+    }
+  }
+
+  .calendar-cell:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 4px 12px rgba(37, 99, 235, 0.15);
+    @apply border-primary/50;
+  }
+
+  .calendar-cell.has-subscriptions {
+    @apply border-primary bg-card/80;
+  }
+
+  /* Canceled subscription styling */
+  .calendar-cell.has-canceled {
+    @apply border-red-500/30 bg-red-500/5;
+    position: relative;
+  }
+
+  .calendar-cell.has-canceled::before {
+    content: '';
+    position: absolute;
+    bottom: 2px;
+    left: 2px;
+    width: 4px;
+    height: 4px;
+    background: rgba(239, 68, 68, 0.6);
+    border-radius: 50%;
+  }
+
+  /* Today's date highlighting */
+  .calendar-cell.today-highlight {
+    @apply ring-2 ring-primary ring-offset-2 ring-offset-background;
+    background: linear-gradient(135deg, rgba(59, 130, 246, 0.1) 0%, rgba(59, 130, 246, 0.05) 100%);
+  }
+
+  .calendar-cell.today-highlight::after {
+    content: '';
+    position: absolute;
+    top: 2px;
+    right: 2px;
+    width: 6px;
+    height: 6px;
+    background: rgba(59, 130, 246, 0.8);
+    border-radius: 50%;
+    animation: pulse-today 2s infinite;
+  }
+
+  @keyframes pulse-today {
+    0%, 100% {
+      opacity: 1;
+      transform: scale(1);
+    }
+    50% {
+      opacity: 0.5;
+      transform: scale(1.2);
+    }
+  }
+
+  /* Stacked Subscription Tiles Styling */
+  .subscription-tile {
+    transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  }
+
+  .subscription-tile-wrapper {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    overflow: hidden;
+  }
+
+  .subscription-tile-wrapper::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    background: linear-gradient(135deg, rgba(255, 255, 255, 0.1) 0%, rgba(255, 255, 255, 0) 100%);
+    opacity: 0;
+    transition: opacity 0.3s ease;
+  }
+
+  .subscription-tile:hover .subscription-tile-wrapper::before {
+    opacity: 1;
+  }
+
+  /* Smooth scaling and shadow animations */
+  @keyframes tile-pulse {
+    0%, 100% {
+      transform: scale(1);
+    }
+    50% {
+      transform: scale(1.05);
+    }
+  }
+
+  /* Calendar density classes */
+  .calendar-compact {
+    min-height: 40px !important;
+    padding: 4px !important;
+  }
+
+  .calendar-comfortable {
+    min-height: 60px !important;
+    padding: 8px !important;
+  }
+
+  @screen sm {
+    .calendar-compact {
+      min-height: 50px !important;
+      padding: 6px !important;
+    }
+
+    .calendar-comfortable {
+      min-height: 80px !important;
+      padding: 12px !important;
+    }
+  }
+
+  /* Service icon wrapper - clean icon display */
+  .service-icon-wrapper {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: transparent;
+    overflow: hidden;
+  }
+
+  .service-icon-wrapper img {
+    background: transparent;
+    border-radius: 6px;
+    filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.1));
+  }
+
+  /* Subscription tile wrapper should not have any background */
+  .subscription-tile-wrapper {
+    background: transparent !important;
+  }
+
+  /* Service icon responsive sizing */
+  .service-icon {
+    width: 12px;
+    height: 12px;
+    filter: brightness(0.9);
+    transition: all 0.2s ease;
+  }
+
+  @screen sm {
+    .service-icon {
+      width: 16px;
+      height: 16px;
+    }
+  }
+
+  @screen md {
+    .service-icon {
+      width: 20px;
+      height: 20px;
+    }
+  }
+
+  /* Modal responsive */
+  .modal-overlay {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    background: rgba(0, 0, 0, 0.8);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 1000;
+    padding: 16px;
+  }
+
+  .modal-content {
+    @apply bg-card border border-border;
+    border-radius: 16px;
+    padding: 24px;
+    width: 100%;
+    max-width: 500px;
+    max-height: 90vh;
+    overflow-y: auto;
+    box-shadow: 0 20px 40px rgba(0, 0, 0, 0.3);
+  }
+
+  @screen sm {
+    .modal-content {
+      padding: 32px;
+      max-height: 80vh;
+    }
+  }
+
+  /* Floating subscription icon */
+  .floating-service-icon {
+    width: 92px;
+    height: 92px;
+    border-radius: 9999px;
+    background: transparent;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  /* Only add glassmorphism effect when showing placeholder */
+  .floating-service-icon.has-placeholder {
+    background: radial-gradient(circle at 30% 30%, rgba(255, 255, 255, 0.28), rgba(255, 255, 255, 0.04)),
+                linear-gradient(140deg, rgba(255, 255, 255, 0.14), rgba(0, 0, 0, 0.35));
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+    border: 3px solid rgba(255, 255, 255, 0.12);
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+  }
+
+  .floating-service-icon img,
+  .floating-service-icon svg {
+    width: 80%;
+    height: 80%;
+    object-fit: contain;
+  }
+
+  /* Search results */
+  .search-results {
+    max-height: 300px;
+    overflow-y: auto;
+    @apply bg-card border border-border;
+    border-radius: 12px;
+    margin-top: 8px;
+  }
+
+  .search-result-item {
+    padding: 12px 16px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    @apply border-b border-border hover:bg-muted;
+    transition: all 0.2s ease;
+  }
+
+  .search-result-item:hover {
+    transform: translateX(4px);
+  }
+
+  .search-result-item:last-child {
+    border-bottom: none;
+  }
+
+  /* Floating Action Button */
+  .fab {
+    position: fixed;
+    bottom: 20px;
+    right: 20px;
+    width: 56px;
+    height: 56px;
+    border-radius: 50%;
+    @apply bg-primary text-primary-foreground;
+    box-shadow: 0 4px 20px rgba(37, 99, 235, 0.3);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: all 0.3s ease;
+    z-index: 100;
+  }
+
+  @screen md {
+    .fab {
+      display: none;
+    }
+  }
+
+  .fab:hover {
+    transform: scale(1.1);
+    box-shadow: 0 6px 24px rgba(37, 99, 235, 0.4);
+  }
+
+  /* Chart container */
+  .chart-container {
+    position: relative;
+    height: 300px;
+    width: 100%;
+  }
+
+  @screen sm {
+    .chart-container {
+      height: 400px;
+    }
+  }
+
+  /* Status indicators */
+  .status-dot {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+  }
+
+  @screen sm {
+    .status-dot {
+      width: 8px;
+      height: 8px;
+    }
+  }
+
+  .status-overdue {
+    @apply bg-red-500;
+  }
+
+  .status-due-soon {
+    @apply bg-yellow-500;
+  }
+
+  .status-upcoming {
+    @apply bg-blue-500;
+  }
+
+  /* Empty state illustrations */
+  .empty-state {
+    @apply flex flex-col items-center justify-center py-12 px-6 text-center;
+  }
+
+  .empty-state-icon {
+    @apply w-16 h-16 mb-4 text-muted-foreground;
+  }
+
+  @screen sm {
+    .empty-state-icon {
+      @apply w-20 h-20;
+    }
+  }
+
+  /* Loading states */
+  .loading-card {
+    @apply bg-card border border-border rounded-xl p-6 animate-pulse;
+  }
+
+  .loading-calendar-cell {
+    @apply bg-card border border-border rounded-lg animate-pulse;
+    width: 100%;
+    aspect-ratio: 1;
+    min-height: 40px;
+  }
+
+  @screen sm {
+    .loading-calendar-cell {
+      min-height: 50px;
+    }
+  }
+
+  @screen md {
+    .loading-calendar-cell {
+      min-height: 80px;
+    }
+  }
+
+  /* Notification styles */
+  .notification-dropdown {
+    @apply absolute right-0 top-full mt-2 w-96 bg-white rounded-lg shadow-lg border border-gray-200 z-50 max-h-96 overflow-hidden;
+  }
+
+  .notification-item {
+    @apply p-4 border-b border-gray-100 hover:bg-gray-50 transition-colors cursor-pointer;
+  }
+
+  .notification-item:last-child {
+    @apply border-b-0;
+  }
+
+  .notification-item.unread {
+    @apply bg-blue-50 border-l-4 border-l-blue-500;
+  }
+
+  .notification-header {
+    @apply p-4 border-b border-gray-200 bg-gray-50 sticky top-0 z-10;
+  }
+
+  .notification-actions {
+    @apply flex items-center space-x-2;
+  }
+
+  .notification-badge {
+    @apply absolute -top-1 -right-1 bg-red-500 text-white text-xs rounded-full h-6 w-6 flex items-center justify-center font-medium;
+  }
+
+  .notification-title {
+    @apply font-medium text-gray-900 mb-1;
+  }
+
+  .notification-message {
+    @apply text-sm text-gray-600 mb-2 line-clamp-2;
+  }
+
+  .notification-timestamp {
+    @apply text-xs text-gray-500;
+  }
+
+  .notification-priority-urgent {
+    @apply border-l-red-500 bg-red-50;
+  }
+
+  .notification-priority-high {
+    @apply border-l-orange-500 bg-orange-50;
+  }
+
+  .notification-priority-medium {
+    @apply border-l-blue-500 bg-blue-50;
+  }
+
+  .notification-priority-low {
+    @apply border-l-gray-500 bg-gray-50;
+  }
+
+  .notification-type-icon {
+    @apply text-lg mr-2;
+  }
+
+  .notification-button {
+    @apply text-xs px-2 py-1 rounded transition-colors;
+  }
+
+  .notification-button-primary {
+    @apply bg-blue-600 text-white hover:bg-blue-700;
+  }
+
+  .notification-button-secondary {
+    @apply bg-gray-200 text-gray-700 hover:bg-gray-300;
+  }
+
+  .notification-button-danger {
+    @apply bg-red-600 text-white hover:bg-red-700;
+  }
+
+  /* Text truncation utilities */
+  .line-clamp-1 {
+    overflow: hidden;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 1;
+  }
+
+  .line-clamp-2 {
+    overflow: hidden;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+
+  .line-clamp-3 {
+    overflow: hidden;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+  }
+
+  /* Dark mode notification styles */
+  .dark .notification-dropdown {
+    @apply bg-gray-800 border-gray-700;
+  }
+
+  .dark .notification-header {
+    @apply bg-gray-900 border-gray-700;
+  }
+
+  .dark .notification-item {
+    @apply border-gray-700 hover:bg-gray-700;
+  }
+
+  .dark .notification-item.unread {
+    @apply bg-gray-800 border-l-blue-400;
+  }
+
+  .dark .notification-title {
+    @apply text-gray-100;
+  }
+
+  .dark .notification-message {
+    @apply text-gray-300;
+  }
+
+  .dark .notification-timestamp {
+    @apply text-gray-400;
+  }
+
+  .dark .notification-priority-urgent {
+    @apply border-l-red-400 bg-red-900/20;
+  }
+
+  .dark .notification-priority-high {
+    @apply border-l-orange-400 bg-orange-900/20;
+  }
+
+  .dark .notification-priority-medium {
+    @apply border-l-blue-400 bg-blue-900/20;
+  }
+
+  .dark .notification-priority-low {
+    @apply border-l-gray-400 bg-gray-900/20;
+  }
+}
+
+/* Dark mode styles */
+.dark {
+  color-scheme: dark;
+}
+
+.light {
+  color-scheme: light;
+}

@@ -1,0 +1,1470 @@
+================================================================================
+                    SUBSCRIPTION MANAGER - DASHBOARD DOCUMENTATION
+================================================================================
+
+Last Updated: January 28, 2026
+Version: 2.0
+Database: MongoDB with Mongoose ODM
+
+================================================================================
+                            TABLE OF CONTENTS
+================================================================================
+
+1. OVERVIEW
+2. DATABASE ARCHITECTURE
+3. DASHBOARD COMPONENTS
+4. CALENDAR VIEW
+5. SUBSCRIPTION DISPLAY
+6. ICON & LOGO SYSTEM
+7. COST CALCULATIONS
+8. RENEWAL CALCULATIONS
+9. HEATMAP DISPLAY
+10. LIST VIEW
+11. ANALYTICS VIEW
+12. BILLING HISTORY VIEW
+13. USER INTERACTIONS
+14. API ENDPOINTS
+15. STATE MANAGEMENT
+
+================================================================================
+                              1. OVERVIEW
+================================================================================
+
+The Subscription Manager Dashboard is a comprehensive web application built with:
+- Framework: Next.js 14 (App Router)
+- UI Library: React 18 with Hooks
+- Animations: Framer Motion
+- Styling: Tailwind CSS with custom themes
+- Icons: Lucide React + SimpleIcons CDN
+- Database: MongoDB Atlas
+- ODM: Mongoose
+- Date Handling: date-fns library
+
+The dashboard provides multiple views for managing subscriptions:
+- Calendar View (Default): Monthly calendar with stacked subscription tiles
+- List View: Sortable table with advanced filtering
+- Analytics View: Charts, graphs, and spending insights
+- Billing History: Payment tracking and history
+- Archived View: Canceled/paused subscriptions
+
+================================================================================
+                       2. DATABASE ARCHITECTURE
+================================================================================
+
+DATABASE: MongoDB (NoSQL Document Database)
+CONNECTION: Via Mongoose ODM
+URI: process.env.MONGODB_URI
+CONNECTION FILE: lib/mongodb.js
+
+CONNECTION STRATEGY:
+- Implements connection caching to prevent connection pool exhaustion
+- Uses global variable for persistent connection across hot reloads
+- Automatically reconnects on connection loss
+
+CACHED CONNECTION CODE:
+```javascript
+let cached = global.mongoose
+if (!cached) {
+  cached = global.mongoose = { conn: null, promise: null }
+}
+```
+
+--------------------------------------------------------------------------------
+SUBSCRIPTION MODEL SCHEMA
+--------------------------------------------------------------------------------
+File: lib/models/Subscription.js
+
+REQUIRED FIELDS:
+- userId: ObjectId (Reference to User model)
+- serviceName: String (max 100 chars)
+- cost: {
+    amount: Number (min: 0),
+    currency: String (enum: USD, EUR, GBP, etc.)
+  }
+- billingCycle: String (enum: weekly, monthly, quarterly, yearly, lifetime, trial)
+- startDate: Date (normalized to start of day)
+- nextBillingDate: Date (auto-calculated)
+- status: String (enum: active, canceled, paused, expired)
+- category: ObjectId (Reference to Category model)
+
+OPTIONAL FIELDS:
+- serviceUrl: String (validated URL)
+- paymentUrl: String (validated URL for payment page)
+- serviceLogo: String (icon URL or data URI)
+- serviceDescription: String (max 500 chars)
+- endDate: Date (for canceled subscriptions)
+- canceledAt: Date
+- cancelEffectiveDate: Date (when cancellation takes effect)
+- timezone: String (default: 'Asia/Kolkata')
+- autoRenewal: Boolean (default: true)
+- reminderDays: Number (default: 3, range: 1-30)
+- paymentMethod: String (enum: credit_card, debit_card, paypal, etc.)
+- notes: String (max 1000 chars)
+- tags: Array of Strings (max 50 chars each)
+- trial: {
+    isTrialActive: Boolean,
+    trialEndDate: Date,
+    trialDuration: Number (in days)
+  }
+
+VIRTUAL FIELDS (Computed on read):
+- monthlyCost: Calculated monthly equivalent cost
+- annualCost: Calculated annual cost
+- daysUntilBilling: Days remaining until next bill
+- billingStatus: Current status (overdue, due_today, due_soon, upcoming, normal)
+
+INDEXES (For query performance):
+- { userId: 1, status: 1 }
+- { nextBillingDate: 1, status: 1 }
+- { status: 1 }
+- { category: 1 }
+- { userId: 1, serviceName: 1 }
+
+PRE-SAVE MIDDLEWARE:
+- Normalizes startDate to start of day (eliminates time component)
+- Auto-calculates nextBillingDate when billingCycle or startDate changes
+- Sets endDate when status changes to 'canceled'
+- Clears cancellation fields when resuming from canceled state
+
+STATIC METHODS:
+- findDueForBilling(daysAhead): Find subscriptions due within X days
+- findOverdue(): Find all overdue subscriptions
+
+================================================================================
+                       3. DASHBOARD COMPONENTS
+================================================================================
+
+MAIN FILE: app/dashboard/page.js
+SIZE: 5,315 lines of code
+
+COMPONENT HIERARCHY:
+```
+Dashboard (Main)
+├── Sidebar (Navigation)
+├── SearchFilter (Global search & category filter)
+├── StatsCards (Overview metrics)
+├── ViewSelector (Calendar/List/Analytics toggle)
+├── CalendarView (Default view)
+│   ├── MonthNavigation
+│   ├── CalendarGrid
+│   │   └── CalendarCell (7x5 grid)
+│   │       └── StackedSubscriptionTiles
+│   │           └── ServiceIcon
+│   └── SubscriptionModal
+├── ListView (Table view)
+│   ├── SearchBar
+│   ├── Filters (Status, Category, Billing Cycle)
+│   ├── SortControls
+│   └── SubscriptionTable
+├── AnalyticsView
+│   ├── OverviewCards
+│   ├── RadarChart (Monthly costs)
+│   ├── PieChart (Category breakdown)
+│   ├── CategorySpending
+│   └── BillingCycleDistribution
+├── BillingHistoryView
+│   ├── SummaryCards
+│   ├── PaymentHistoryTable
+│   └── MonthlyBreakdown
+├── ArchivedView (Canceled subscriptions)
+└── Toast (Notifications)
+```
+
+--------------------------------------------------------------------------------
+STATE MANAGEMENT
+--------------------------------------------------------------------------------
+The dashboard uses React Hooks for state management:
+
+MAIN STATE VARIABLES:
+- subscriptions: Array<Subscription> - All user subscriptions from DB
+- view: String - Current view ('calendar', 'list', 'analytics', 'billing', 'archived')
+- selectedDate: Date - Currently selected date for modal
+- modalOpen: Boolean - Subscription modal visibility
+- currentMonth: Date - Month being displayed in calendar
+- globalSearchTerm: String - Global search filter
+- selectedCategory: String - Global category filter
+- toast: Object - Toast notification state
+- theme: String - UI theme ('dark' or 'light')
+- sidebarOpen: Boolean - Mobile sidebar visibility
+
+DATA FETCHING:
+```javascript
+useEffect(() => {
+  const fetchSubscriptions = async () => {
+    try {
+      const res = await fetch('/api/subscriptions', { 
+        credentials: 'include' 
+      })
+      const data = await res.json()
+      
+      if (data.success) {
+        // Transform DB subscriptions to display format
+        const transformed = data.subscriptions.map(sub => ({
+          _id: sub._id,
+          service: {
+            id: sub._id,
+            name: sub.serviceName,
+            icon: extractIconFromLogo(sub.serviceLogo),
+            color: getColorForCategory(sub.category?.name),
+            category: sub.category?.name || 'Other'
+          },
+          cost: sub.cost,
+          date: sub.nextBillingDate,
+          billingCycle: sub.billingCycle,
+          status: sub.status,
+          // ... other fields
+        }))
+        
+        setSubscriptions(transformed)
+      }
+    } catch (error) {
+      console.error('Failed to fetch subscriptions:', error)
+    }
+  }
+  
+  fetchSubscriptions()
+}, [])
+```
+
+================================================================================
+                          4. CALENDAR VIEW
+================================================================================
+
+LAYOUT: 7 columns (days) × 5-6 rows (weeks)
+FILE: app/dashboard/page.js (CalendarView component)
+
+CALENDAR GENERATION:
+1. Gets first day of month: startOfMonth(currentMonth)
+2. Adjusts to Sunday: startOfWeek(firstDay, { weekStartsOn: 0 })
+3. Gets last day of month: endOfMonth(currentMonth)
+4. Adjusts to Saturday: endOfWeek(lastDay, { weekStartsOn: 0 })
+5. Generates array of all days in range: eachDayOfInterval({ start, end })
+
+CALENDAR CELL STRUCTURE:
+```
+┌─────────────────────┐
+│ 15 •                │ ← Day number (• if today)
+│                     │
+│   [Icon] [Icon]     │ ← Stacked subscription tiles
+│      [Icon]         │   (max 3 visible, +N badge if more)
+│                     │
+│              ●      │ ← Status indicator dot
+└─────────────────────┘
+```
+
+CALENDAR CELL COMPONENT (CalendarCell):
+
+PROPS:
+- dateObj: { date, day, isCurrentMonth, isEmpty, isToday }
+- subscriptions: Array of all subscriptions
+- onClick: Handler for cell click
+- globalSearchTerm: Global search filter
+- selectedCategory: Global category filter
+- onEditSubscription: Handler for edit action
+
+RENDERING LOGIC:
+1. Filter subscriptions for this specific date
+2. Apply global search filter (if active)
+3. Apply global category filter (if active)
+4. Hide canceled and paused subscriptions from calendar
+5. Determine primary status (overdue > due-soon > upcoming > normal)
+6. Apply status-based styling (border colors, background)
+7. Render stacked subscription tiles (max 3 visible)
+8. Show status indicator dot if not normal
+9. On hover, show SubscriptionDetailCard with full list
+
+SUBSCRIPTION MATCHING:
+Function: doesSubscriptionMatchCalendarDate(subscription, targetDate)
+Location: lib/dateUtils.js
+
+MATCHING CRITERIA:
+1. Checks if targetDate matches startDate
+2. Checks if targetDate matches nextBillingDate
+3. Checks if targetDate matches any recurring renewal date
+4. For recurring: Generates billing dates from startDate using billingCycle
+5. Respects cancelEffectiveDate (won't show dates after cancellation)
+
+EXAMPLE MATCHING LOGIC:
+```javascript
+// For monthly subscription starting Jan 15
+// Target: Feb 15
+const subscription = {
+  startDate: '2025-01-15',
+  billingCycle: 'monthly',
+  nextBillingDate: '2025-02-15'
+}
+
+// This will match Feb 15, Mar 15, Apr 15, etc.
+doesSubscriptionMatchCalendarDate(subscription, '2025-02-15') // true
+```
+
+RESPONSIVE TILE SIZING:
+- Desktop (>768px): 28px tiles
+- Tablet (640-768px): 24px tiles
+- Mobile (<640px): 20px tiles
+
+================================================================================
+                      5. SUBSCRIPTION DISPLAY
+================================================================================
+
+STACKED TILES COMPONENT
+File: components/StackedSubscriptionTiles.jsx
+
+VISUAL LAYOUT:
+```
+Front to back (z-index descending):
+[Icon 1] ← Top (highest z-index)
+   [Icon 2] ← Middle
+      [Icon 3] ← Back
+         +5 badge ← If more than 3
+```
+
+STACKING CALCULATION:
+- Stack offset: size * 0.8 (desktop) or size * 0.6 (compact)
+- Total width: stackOffset × (visibleCount - 1) + size
+- Each icon offset by stackOffset to the right
+
+HOVER EFFECTS:
+- Scale up to 1.05 on hover
+- Individual icons scale to 1.1 on hover
+- Move up 2px (-2px Y translation)
+- Drop shadow increases
+- z-index: 50 (brings to front)
+
+SUBSCRIPTION DETAIL CARD (on hover):
+Shows when hovering over calendar cell with subscriptions
+
+DISPLAYS:
+- List of all subscriptions for that date
+- Service icon and name
+- Cost and billing cycle
+- Category badge
+- Status badges (paused/canceled)
+- "Edit" button for each subscription
+- Quick action buttons
+
+POSITION: 
+- Default: Above the cell (position="top")
+- Auto-adjusts if near viewport edge
+- Centers horizontally on cell
+
+CARD ANIMATION:
+```javascript
+initial={{ opacity: 0, y: 10, scale: 0.95 }}
+animate={{ opacity: 1, y: 0, scale: 1 }}
+exit={{ opacity: 0, y: 10, scale: 0.95 }}
+transition={{ duration: 0.2 }}
+```
+
+================================================================================
+                        6. ICON & LOGO SYSTEM
+================================================================================
+
+ICON SOURCES (Priority order):
+1. Custom uploaded icon (base64 data URI)
+2. Smart service detection (from database)
+3. SimpleIcons CDN (https://cdn.simpleicons.org/{icon})
+4. Fallback: First letter with generated color
+
+FILE: lib/services/logoService.js
+
+LOGO FETCHING WATERFALL:
+```
+1. SimpleIcons (if icon name provided)
+   ↓ Failed
+2. Clearbit (if domain provided)
+   ↓ Failed
+3. Google Favicons (if domain provided)
+   ↓ Failed
+4. DuckDuckGo Icons (if domain provided)
+   ↓ Failed
+5. Fallback to letter avatar
+```
+
+SERVICE ICON COMPONENT:
+File: components/StackedSubscriptionTiles.jsx (ServiceIcon)
+
+RENDERING LOGIC:
+```javascript
+if (hasError || !iconSrc) {
+  // Show letter avatar with generated color
+  return (
+    <div style={{ 
+      backgroundColor: service.color || generateColor(service.name),
+      fontSize: size * 0.5 
+    }}>
+      {service.name.charAt(0).toUpperCase()}
+    </div>
+  )
+}
+
+// Show actual icon
+return (
+  <img 
+    src={iconSrc} 
+    onError={() => setHasError(true)}
+    style={{ width: size, height: size }}
+  />
+)
+```
+
+COLOR GENERATION:
+Generates consistent color from service name using hash:
+```javascript
+const colors = ['#EF4444', '#F97316', '#F59E0B', '#EAB308', '#84CC16',
+                '#22C55E', '#10B981', '#14B8A6', '#06B6D4', '#0EA5E9',
+                '#3B82F6', '#6366F1', '#8B5CF6', '#A855F7', '#D946EF',
+                '#EC4899', '#F43F5E']
+
+let hash = 0
+for (let i = 0; i < serviceName.length; i++) {
+  hash = serviceName.charCodeAt(i) + ((hash << 5) - hash)
+}
+return colors[Math.abs(hash) % colors.length]
+```
+
+ICON STORAGE IN DATABASE:
+- Field: serviceLogo (String)
+- Supports: URLs (http/https), data URIs (base64), SimpleIcon names
+
+================================================================================
+                       7. COST CALCULATIONS
+================================================================================
+
+FILE: lib/dateUtils.js
+
+MONTHLY COST CALCULATION:
+Function: calculateMonthlyCost(cost, billingCycle)
+
+CONVERSION RATES:
+```javascript
+switch (billingCycle) {
+  case 'daily':   return cost * 30
+  case 'weekly':  return cost * 4.33  // 52 weeks / 12 months
+  case 'monthly': return cost
+  case 'quarterly': return cost / 3
+  case 'yearly':  return cost / 12
+  case 'lifetime': return 0
+  case 'trial':   return 0
+  default:        return cost
+}
+```
+
+ANNUAL COST CALCULATION:
+Function: calculateAnnualCost(cost, billingCycle)
+
+CONVERSION RATES:
+```javascript
+switch (billingCycle) {
+  case 'daily':   return cost * 365
+  case 'weekly':  return cost * 52
+  case 'monthly': return cost * 12
+  case 'quarterly': return cost * 4
+  case 'yearly':  return cost
+  case 'lifetime': return 0
+  case 'trial':   return 0
+  default:        return cost * 12
+}
+```
+
+TOTAL MONTHLY SPEND (Dashboard):
+```javascript
+const totalMonthlySpend = subscriptions
+  .filter(sub => sub.status === 'active')
+  .reduce((sum, sub) => {
+    const monthlyCost = calculateMonthlyCost(
+      sub.cost?.amount || sub.cost,
+      sub.billingCycle
+    )
+    return sum + monthlyCost
+  }, 0)
+```
+
+CURRENCY FORMATTING:
+```javascript
+const formatCurrency = (amount, currency = 'USD') => {
+  return new Intl.NumberFormat('en-US', {
+    style: 'currency',
+    currency: currency
+  }).format(amount)
+}
+```
+
+SUPPORTS 20 CURRENCIES:
+USD, EUR, GBP, JPY, INR, CNY, CAD, AUD, CHF, SEK, NOK, DKK, PLN, BRL, RUB, 
+KRW, SGD, HKD, MXN, ZAR
+
+================================================================================
+                      8. RENEWAL CALCULATIONS
+================================================================================
+
+FILE: lib/dateUtils.js
+
+NEXT BILLING DATE CALCULATION:
+Function: calculateNextBillingDate(currentDate, billingCycle, timezone)
+
+USES DATE-FNS FUNCTIONS:
+- addDays(date, amount)
+- addWeeks(date, amount)
+- addMonths(date, amount) - Handles month-end edge cases automatically
+- addYears(date, amount) - Handles leap years automatically
+
+EXAMPLE - Monthly Renewal:
+```javascript
+// Subscription starts Jan 31
+startDate = '2025-01-31'
+billingCycle = 'monthly'
+
+// Next billing dates:
+Feb 28 (or 29 in leap year) ← addMonths handles this
+Mar 31
+Apr 30 ← addMonths handles this
+May 31
+```
+
+EDGE CASES HANDLED:
+1. Month-end dates (Jan 31 → Feb 28/29)
+2. Leap years (Feb 29 handling)
+3. Different month lengths (30 vs 31 days)
+4. Timezone conversions
+
+TIMEZONE HANDLING:
+1. Convert date to user's timezone
+2. Perform calculation in timezone
+3. Convert back to UTC for storage
+
+RECURRING DATE GENERATION:
+For calendar display, generates all renewal dates in view range:
+```javascript
+let currentBillingDate = startDate
+const maxDate = endOfMonth(currentMonth)
+
+while (currentBillingDate <= maxDate) {
+  if (isSameDay(currentBillingDate, targetDate)) {
+    return true // Match found
+  }
+  currentBillingDate = calculateNextBillingDate(
+    currentBillingDate, 
+    billingCycle
+  )
+}
+```
+
+CANCELLATION HANDLING:
+- Generates dates only up to cancelEffectiveDate
+- Stops recurring date generation after cancellation
+- Shows cancellation date with special indicator
+
+================================================================================
+                       9. HEATMAP DISPLAY
+================================================================================
+
+The calendar itself acts as a heatmap with visual indicators.
+
+HEAT INTENSITY INDICATORS:
+
+1. CELL BACKGROUND INTENSITY:
+   - No subscriptions: Default background
+   - 1-2 subscriptions: Subtle glow
+   - 3-4 subscriptions: Medium glow
+   - 5+ subscriptions: Strong glow
+
+2. BORDER COLORS (Status-based):
+   - Overdue: Red border (border-red-500)
+   - Due Soon: Yellow border (border-yellow-500)
+   - Upcoming: Blue border (border-blue-500)
+   - Normal: Default border
+
+3. STATUS DOTS:
+   - Overdue: Red dot (●)
+   - Due Soon: Yellow dot (●)
+   - Upcoming: Blue dot (●)
+   - Position: Bottom-right corner
+
+4. TODAY HIGHLIGHT:
+   - Blue accent border
+   - Slightly bolder styling
+   - Blue dot (•) next to day number
+
+CSS CLASSES:
+```css
+.calendar-cell {
+  /* Base styles */
+}
+
+.calendar-cell.has-subscriptions {
+  /* Subscriptions present */
+  background: radial-gradient(circle at center, 
+    rgba(59, 130, 246, 0.1), 
+    transparent);
+}
+
+.calendar-cell.today-highlight {
+  border-color: rgb(59, 130, 246);
+  box-shadow: 0 0 0 1px rgb(59, 130, 246);
+}
+
+.status-dot {
+  position: absolute;
+  bottom: 4px;
+  right: 4px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+
+.status-dot.status-overdue {
+  background-color: rgb(239, 68, 68);
+}
+```
+
+HEATMAP IN ANALYTICS VIEW:
+Separate visualization showing spending intensity by day/month
+- Uses SVG for rendering
+- Color intensity based on spending amount
+- Interactive tooltips on hover
+
+================================================================================
+                         10. LIST VIEW
+================================================================================
+
+FILE: app/dashboard/page.js (SubscriptionListView component)
+
+TABLE STRUCTURE:
+```
+┌─────────────────────────────────────────────────────────────────┐
+│ □  Service    Cost    Billing    Category    Next Pay    Status │
+├─────────────────────────────────────────────────────────────────┤
+│ □  Netflix    $15.99  Monthly    Entertain.  Jan 15     Active  │
+│ □  Spotify    $9.99   Monthly    Music       Jan 10     Active  │
+│ □  GitHub     $4.00   Monthly    Dev         Jan 25     Paused  │
+└─────────────────────────────────────────────────────────────────┘
+```
+
+FEATURES:
+
+1. SORTING:
+   - Click column headers to sort
+   - Ascending/descending toggle
+   - Sort by: Name, Cost, Monthly Cost, Date, Category, Billing, Status
+
+2. FILTERING:
+   - Search by service name or category
+   - Filter by status (All, Overdue, Due Soon, Active, Paused, Canceled)
+   - Filter by category (All, Entertainment, Productivity, etc.)
+   - Filter by billing cycle (All, Weekly, Monthly, Quarterly, Yearly)
+   - Respects global search and category filters
+
+3. BULK ACTIONS:
+   - Select multiple subscriptions with checkboxes
+   - Select all checkbox in header
+   - Bulk operations:
+     * Mark as Paid
+     * Pause
+     * Delete
+   - Bulk action toolbar appears when items selected
+
+4. QUICK ACTIONS (Per Row):
+   - Pay Now button (if payment due today and paymentUrl exists)
+   - Mark as Paid button (if payment due today)
+   - Pause/Resume button
+   - Cancel button
+   - Actions disabled for canceled subscriptions
+
+5. STATUS BADGES:
+   - Color-coded pills
+   - Overdue: Red
+   - Due Soon: Yellow
+   - Upcoming: Blue
+   - Active: Green
+   - Canceled: Gray
+
+SORTING LOGIC:
+```javascript
+const sortedSubscriptions = subscriptions.sort((a, b) => {
+  let comparison = 0
+  
+  switch (sortBy) {
+    case 'name':
+      comparison = a.service.name.localeCompare(b.service.name)
+      break
+    case 'cost':
+      comparison = (a.cost?.amount || 0) - (b.cost?.amount || 0)
+      break
+    case 'date':
+      comparison = new Date(a.date) - new Date(b.date)
+      break
+    // ... other cases
+  }
+  
+  return sortOrder === 'asc' ? comparison : -comparison
+})
+```
+
+FILTER COMBINATION:
+All filters are applied with AND logic:
+```javascript
+filtered = subscriptions.filter(sub => {
+  return matchesSearch && 
+         matchesCategory && 
+         matchesStatus && 
+         matchesBillingCycle
+})
+```
+
+================================================================================
+                        11. ANALYTICS VIEW
+================================================================================
+
+FILE: app/dashboard/page.js (AnalyticsView component)
+
+DISPLAYS:
+
+1. OVERVIEW CARDS (4 cards):
+   ┌──────────────┬──────────────┬──────────────┬──────────────┐
+   │ Monthly      │ Active       │ Upcoming     │ Avg per      │
+   │ Spending     │ Subscript.   │ Payments     │ Subscription │
+   │ $XXX.XX      │ XX subs      │ XX due       │ $XX.XX       │
+   └──────────────┴──────────────┴──────────────┴──────────────┘
+
+2. STATISTICS RADAR CHART:
+   - 12-point radar (one per month)
+   - Shows monthly costs for current year
+   - Interactive hover reveals month name and cost
+   - Cumulative cost (all active subs per month)
+   - Blue filled polygon with stroke
+
+3. CATEGORY PIE CHART:
+   - Donut chart showing spending by category
+   - Gray by default, highlights on hover
+   - Shows percentage and category name
+   - Interactive hover shows details
+   - Center displays total or hovered category
+
+4. CATEGORY SPENDING BARS:
+   - Horizontal bar chart
+   - Sorted by spending (highest first)
+   - Shows amount and percentage
+   - Color-coded bars
+   - Animated fill on load
+
+5. BILLING CYCLE DISTRIBUTION:
+   - Shows count of subscriptions per cycle
+   - Horizontal bars with counts
+   - Percentage of total
+   - Color-coded
+
+6. MOST EXPENSIVE SUBSCRIPTIONS:
+   - Top 5 highest monthly cost
+   - Shows icon, name, and cost
+   - Bar visualization
+   - Percentage of total budget
+
+7. UPCOMING PAYMENTS:
+   - Next 30 days
+   - Sorted by date
+   - Shows service, amount, date
+   - Total amount due
+
+RADAR CHART CALCULATION:
+```javascript
+const monthlyData = Array.from({ length: 12 }, (_, monthIndex) => {
+  return activeSubscriptions.reduce((sum, sub) => {
+    const startMonth = new Date(sub.startDate).getMonth()
+    const startYear = new Date(sub.startDate).getFullYear()
+    
+    // Only include if subscription was active in this month
+    if (startYear < currentYear || 
+        (startYear === currentYear && startMonth <= monthIndex)) {
+      return sum + getMonthlyCost(sub)
+    }
+    return sum
+  }, 0)
+})
+
+// Normalize to 0-1 range for visualization
+const maxValue = Math.max(...monthlyData, 1)
+const normalizedValue = value / maxValue
+const radius = 90 * normalizedValue
+```
+
+PIE CHART CALCULATION:
+```javascript
+const totalAmount = categoryData.reduce((sum, cat) => sum + cat.amount, 0)
+
+categoryData.forEach(category => {
+  const percentage = (category.amount / totalAmount) * 100
+  const angle = (percentage / 100) * 360
+  
+  // SVG arc path calculation
+  const startRad = (currentAngle * Math.PI) / 180
+  const endRad = ((currentAngle + angle) * Math.PI) / 180
+  
+  const x1 = 100 + radius * Math.cos(startRad)
+  const y1 = 100 + radius * Math.sin(startRad)
+  // ... continue path
+})
+```
+
+================================================================================
+                     12. BILLING HISTORY VIEW
+================================================================================
+
+FILE: app/dashboard/page.js (BillingHistoryView component)
+
+DISPLAYS:
+
+1. SUMMARY CARDS:
+   - Total Paid (all time or filtered range)
+   - Average Payment
+   - This Month's Total
+   - Payment Count
+
+2. PAYMENT HISTORY TABLE:
+   Columns:
+   - Service Name
+   - Category
+   - Amount (with currency)
+   - Payment Date (with time)
+   - Billing Cycle
+   
+   Features:
+   - Sortable columns
+   - Search by service/category
+   - Time range filter (7/30/90/365 days)
+   - Shows notes if available
+
+3. MONTHLY BREAKDOWN (Sidebar):
+   - Groups payments by month
+   - Shows total and count per month
+   - Progress bar (relative to total)
+   - Sorted newest first
+
+DATA SOURCE:
+- Fetches from /api/payments endpoint
+- Filtered by date range
+- Limited to 200 most recent
+
+FETCH LOGIC:
+```javascript
+useEffect(() => {
+  const fetchPaymentHistory = async () => {
+    const endDate = new Date()
+    const startDate = new Date()
+    startDate.setDate(startDate.getDate() - parseInt(timeRange))
+    
+    const url = `/api/payments?` +
+                `startDate=${startDate.toISOString()}&` +
+                `endDate=${endDate.toISOString()}&` +
+                `limit=200`
+    
+    const response = await fetch(url, { credentials: 'include' })
+    const data = await response.json()
+    
+    if (data.success) {
+      setPaymentHistory(data.payments)
+    }
+  }
+  
+  fetchPaymentHistory()
+}, [timeRange])
+```
+
+MONTHLY GROUPING:
+```javascript
+const paymentsByMonth = payments.reduce((grouped, payment) => {
+  const date = new Date(payment.paymentDate)
+  const monthKey = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`
+  
+  if (!grouped[monthKey]) {
+    grouped[monthKey] = { payments: [], total: 0, count: 0 }
+  }
+  
+  grouped[monthKey].payments.push(payment)
+  grouped[monthKey].total += payment.amount
+  grouped[monthKey].count++
+  
+  return grouped
+}, {})
+```
+
+================================================================================
+                       13. USER INTERACTIONS
+================================================================================
+
+WHEN USER CLICKS A CALENDAR CELL:
+--------------------------------------------------------------------------------
+
+1. EMPTY CELL (No subscriptions):
+   - Opens SubscriptionModal in "Add" mode
+   - selectedDate = clicked date
+   - Form pre-filled with clicked date
+   - Ready to add new subscription
+
+2. CELL WITH SUBSCRIPTIONS:
+   - Opens SubscriptionModal in "Manage" mode
+   - Shows "Existing Subscriptions" section
+   - Lists all subscriptions for that date with:
+     * Service icon and name
+     * Cost and billing cycle
+     * Category
+     * Status badge (if paused/canceled)
+     * Action buttons:
+       - Edit (pencil icon)
+       - Pause/Resume (pause/play icon)
+       - Cancel (X icon)
+   - Below existing subscriptions: "Add New Subscription" form
+   - User can add additional subscription to same date
+
+3. CLICKING "EDIT" ON A SUBSCRIPTION:
+   - Modal switches to "Edit" mode
+   - Form populates with subscription data:
+     * Service name (read-only in edit mode)
+     * Current cost
+     * Current currency
+     * Current billing cycle
+     * Current category
+     * Payment URL
+     * Trial days (if applicable)
+   - Service icon shows at top
+   - Submit button changes to "Update Subscription"
+   - Can cancel edit to return to manage mode
+
+4. CLICKING "PAUSE" ON A SUBSCRIPTION:
+   - Makes POST request to /api/subscriptions/:id/pause
+   - Updates subscription status to 'paused'
+   - Preserves nextBillingDate
+   - Reloads subscription list
+   - Shows toast notification
+   - Visual changes:
+     * Icon becomes grayscale and 40% opacity
+     * Pause icon overlay appears
+     * Yellow badge shows "Paused"
+     * Removed from calendar view (but visible in list)
+
+5. CLICKING "RESUME" ON PAUSED SUBSCRIPTION:
+   - Makes POST request to /api/subscriptions/:id/unpause
+   - Updates status back to 'active'
+   - Recalculates nextBillingDate if needed
+   - Reloads subscription list
+   - Shows toast notification
+   - Returns to calendar view
+
+6. CLICKING "CANCEL" ON A SUBSCRIPTION:
+   - Opens confirmation dialog
+   - Shows cancellation options:
+     * Cancel immediately
+     * Cancel at end of current period
+   - Makes POST request to /api/subscriptions/:id/cancel
+   - Sets status to 'canceled'
+   - Sets canceledAt and cancelEffectiveDate
+   - Subscription no longer appears on future calendar dates
+   - Visible in Archived view
+   - Shows cancellation badge in list
+
+SUBSCRIPTION MODAL FORM:
+--------------------------------------------------------------------------------
+
+FIELDS:
+
+1. Service Name:
+   - SmartServiceInput component (autocomplete)
+   - Searches local database and external APIs
+   - Auto-detects icon and category
+   - Read-only in edit mode
+
+2. Cost:
+   - Number input (decimal allowed)
+   - Currency symbol display (based on selected currency)
+   - Currency dropdown (20 supported)
+   - Combined layout: [Symbol] [Amount] [Currency Dropdown]
+
+3. Billing Cycle:
+   - Dropdown: Trial, Weekly, Monthly, Quarterly, Yearly
+   - If "Trial" selected, shows additional "Trial Days" input
+   - Default: Monthly
+
+4. Category:
+   - Dropdown: Entertainment, Productivity, Development, Design, 
+              Storage, Communication, Other
+   - Auto-populated if service detected
+
+5. Payment Link:
+   - Optional URL input
+   - Shows credit card icon
+   - Opens in new tab when clicked in list
+
+6. Service Icon:
+   - Floating icon at top center of modal
+   - Drag & drop zone for custom icon upload
+   - Auto-fetched from SimpleIcons if name provided
+   - Falls back to first letter if not found
+   - Shows "📱 Drop icon" placeholder if none
+
+FORM VALIDATION:
+```javascript
+const handleSubmit = async (e) => {
+  e.preventDefault()
+  
+  // Required fields
+  if (!formData.serviceName || !formData.cost || !formData.date) {
+    showToast('Please fill required fields', 'error')
+    return
+  }
+  
+  // Validate cost
+  const costNum = parseFloat(formData.cost)
+  if (isNaN(costNum) || costNum < 0) {
+    showToast('Invalid cost amount', 'error')
+    return
+  }
+  
+  // Build subscription data
+  const subscriptionData = {
+    serviceName: formData.serviceName,
+    cost: costNum,
+    currency: formData.currency,
+    billingCycle: formData.billingCycle,
+    category: formData.category,
+    date: selectedDate,
+    serviceLogo: iconUrl,
+    paymentUrl: formData.paymentUrl || null,
+    ...(formData.billingCycle === 'trial' && {
+      trialDays: parseInt(formData.trialDays) || 7
+    })
+  }
+  
+  // Submit to API
+  let result
+  if (isEditing) {
+    result = await updateSubscription(editingSubscription._id, subscriptionData)
+  } else {
+    result = await createSubscription(subscriptionData)
+  }
+  
+  if (result.success) {
+    showToast('Subscription saved', 'success')
+    closeModal()
+    fetchSubscriptions() // Refresh list
+  }
+}
+```
+
+HOVER INTERACTIONS:
+--------------------------------------------------------------------------------
+
+1. CALENDAR CELL HOVER:
+   - Cell scales up to 1.02
+   - Moves up 2px
+   - Shadow increases
+   - SubscriptionDetailCard appears after 200ms
+   - Shows all subscriptions for that date
+   - Card follows cursor position
+
+2. SUBSCRIPTION TILE HOVER:
+   - Individual tile scales to 1.1
+   - Moves up 2px
+   - Shadow increases
+   - Z-index increases to 50 (brings to front)
+   - Smooth animation (150ms)
+
+3. SUBSCRIPTION DETAIL CARD:
+   - Appears on calendar cell hover
+   - Shows up to 10 subscriptions (scrollable)
+   - Each subscription shows:
+     * Large icon (40px)
+     * Service name
+     * Cost and billing cycle
+     * Category badge
+     * Status badge if applicable
+     * Edit button
+   - Card dismisses on mouse leave
+
+4. ANALYTICS CHART HOVER:
+   - Radar chart: Shows month name and cost
+   - Pie chart: Highlights segment, shows category and percentage
+   - Bar charts: Shows exact values
+
+SEARCH & FILTER INTERACTIONS:
+--------------------------------------------------------------------------------
+
+1. GLOBAL SEARCH (Top Bar):
+   - Filters ALL views simultaneously
+   - Debounced input (300ms)
+   - Searches: Service name, category
+   - Case-insensitive
+   - Shows count of filtered results
+   - Clear button appears when active
+
+2. CATEGORY FILTER (Top Bar):
+   - Dropdown with all categories
+   - Filters across all views
+   - Shows "All Categories" or selected category
+   - Badge indicates active filter
+
+3. LIST VIEW FILTERS:
+   - Local search (in addition to global)
+   - Status filter dropdown
+   - Category filter (disabled if global active)
+   - Billing cycle filter
+   - All filters combine with AND logic
+   - "Reset" button appears when filters active
+   - Shows "X of Y (filtered)" count
+
+4. SORT CONTROLS:
+   - Click column header to sort
+   - Toggle asc/desc with arrow icon
+   - Active sort column highlighted
+   - Persists while filtering
+
+================================================================================
+                          14. API ENDPOINTS
+================================================================================
+
+BASE URL: /api/subscriptions
+
+GET /api/subscriptions
+--------------------------------------------------------------------------------
+Description: Fetch all user subscriptions
+Authentication: Required (JWT cookie)
+Query Parameters: None
+Response:
+```json
+{
+  "success": true,
+  "subscriptions": [
+    {
+      "_id": "507f1f77bcf86cd799439011",
+      "userId": "507f1f77bcf86cd799439012",
+      "serviceName": "Netflix",
+      "serviceLogo": "https://cdn.simpleicons.org/netflix",
+      "cost": {
+        "amount": 15.99,
+        "currency": "USD"
+      },
+      "billingCycle": "monthly",
+      "startDate": "2025-01-15T00:00:00.000Z",
+      "nextBillingDate": "2025-02-15T00:00:00.000Z",
+      "status": "active",
+      "category": {
+        "_id": "507f1f77bcf86cd799439013",
+        "name": "Entertainment"
+      },
+      "paymentUrl": "https://netflix.com/billing",
+      "tags": ["streaming", "entertainment"],
+      "autoRenewal": true,
+      "reminderDays": 3,
+      "createdAt": "2025-01-01T00:00:00.000Z",
+      "updatedAt": "2025-01-15T00:00:00.000Z"
+    }
+  ]
+}
+```
+
+POST /api/subscriptions
+--------------------------------------------------------------------------------
+Description: Create new subscription
+Authentication: Required
+Request Body:
+```json
+{
+  "serviceName": "Netflix",
+  "cost": 15.99,
+  "currency": "USD",
+  "billingCycle": "monthly",
+  "category": "Entertainment",
+  "date": "2025-02-15",
+  "tags": ["streaming"],
+  "serviceLogo": "https://cdn.simpleicons.org/netflix",
+  "paymentUrl": "https://netflix.com/billing",
+  "trialDays": 7  // If billingCycle is 'trial'
+}
+```
+
+Response:
+```json
+{
+  "success": true,
+  "message": "Subscription created successfully",
+  "subscription": { /* full subscription object */ }
+}
+```
+
+PUT /api/subscriptions/:id
+--------------------------------------------------------------------------------
+Description: Update existing subscription
+Authentication: Required
+Request Body: Same as POST (all fields optional)
+Response: Same as POST
+
+POST /api/subscriptions/:id/pause
+--------------------------------------------------------------------------------
+Description: Pause subscription
+Authentication: Required
+Request Body: None
+Response:
+```json
+{
+  "success": true,
+  "message": "Subscription paused successfully",
+  "subscription": { /* updated subscription */ }
+}
+```
+
+POST /api/subscriptions/:id/unpause
+--------------------------------------------------------------------------------
+Description: Resume paused subscription
+Authentication: Required
+Request Body: None
+Response: Same as pause
+
+POST /api/subscriptions/:id/cancel
+--------------------------------------------------------------------------------
+Description: Cancel subscription
+Authentication: Required
+Request Body:
+```json
+{
+  "cancelImmediately": false,  // true = cancel now, false = cancel at end of period
+  "reason": "Too expensive"     // Optional cancellation reason
+}
+```
+
+Response:
+```json
+{
+  "success": true,
+  "message": "Subscription canceled successfully",
+  "subscription": { /* updated subscription */ },
+  "cancelEffectiveDate": "2025-02-15T00:00:00.000Z"
+}
+```
+
+POST /api/subscriptions/:id/mark-paid
+--------------------------------------------------------------------------------
+Description: Mark subscription as paid for current period
+Authentication: Required
+Request Body:
+```json
+{
+  "paymentDate": "2025-02-15T00:00:00.000Z",
+  "paymentMethod": "credit_card",
+  "notes": "Paid via Visa ending in 1234"
+}
+```
+
+Response:
+```json
+{
+  "success": true,
+  "message": "Payment recorded successfully",
+  "subscription": { /* updated subscription with new nextBillingDate */ },
+  "payment": { /* payment record */ }
+}
+```
+
+GET /api/payments
+--------------------------------------------------------------------------------
+Description: Get payment history
+Authentication: Required
+Query Parameters:
+- startDate: ISO date string (optional)
+- endDate: ISO date string (optional)
+- limit: Number (default: 50, max: 200)
+
+Response:
+```json
+{
+  "success": true,
+  "payments": [
+    {
+      "_id": "507f1f77bcf86cd799439014",
+      "subscriptionId": "507f1f77bcf86cd799439011",
+      "userId": "507f1f77bcf86cd799439012",
+      "serviceName": "Netflix",
+      "amount": 15.99,
+      "currency": "USD",
+      "paymentDate": "2025-01-15T00:00:00.000Z",
+      "dueDate": "2025-01-15T00:00:00.000Z",
+      "paymentMethod": "credit_card",
+      "status": "paid",
+      "category": "Entertainment",
+      "billingCycle": "monthly",
+      "notes": "Paid via Visa ending in 1234"
+    }
+  ]
+}
+```
+
+GET /api/payments/analytics
+--------------------------------------------------------------------------------
+Description: Get payment analytics
+Authentication: Required
+Query Parameters: Same as GET /api/payments
+
+Response:
+```json
+{
+  "success": true,
+  "analytics": {
+    "totalPayments": 12,
+    "totalAmount": 191.88,
+    "avgAmount": 15.99,
+    "onTimePayments": 11,
+    "latePayments": 1,
+    "onTimePercentage": 91.67,
+    "byMonth": { /* monthly breakdown */ },
+    "byCategory": { /* category breakdown */ }
+  }
+}
+```
+
+ERROR RESPONSES:
+All endpoints return errors in this format:
+```json
+{
+  "success": false,
+  "message": "Error description",
+  "error": "Detailed error message"
+}
+```
+
+Common Status Codes:
+- 200: Success
+- 201: Created (POST /api/subscriptions)
+- 400: Bad Request (validation error)
+- 401: Unauthorized (not logged in)
+- 403: Forbidden (not your subscription)
+- 404: Not Found
+- 500: Internal Server Error
+
+================================================================================
+                        15. STATE MANAGEMENT
+================================================================================
+
+REACT HOOKS USED:
+
+1. useState:
+   - subscriptions: Main subscription data
+   - currentMonth: Calendar month
+   - view: Current view mode
+   - selectedDate: Date for modal
+   - modalOpen: Modal visibility
+   - globalSearchTerm: Global search
+   - selectedCategory: Global category filter
+   - toast: Notification state
+   - theme: UI theme
+
+2. useEffect:
+   - Fetch subscriptions on mount
+   - Refetch when dependencies change
+   - Handle window resize for responsive tiles
+   - Set up event listeners
+
+3. useMemo:
+   - sortedSubscriptions: Expensive sort/filter
+   - categoryData: Aggregate calculations
+   - paymentsByMonth: Grouping logic
+   - Any derived data that doesn't need recalculation on every render
+
+4. useCallback:
+   - Event handlers passed to children
+   - Prevents unnecessary child re-renders
+   - Functions used in useEffect dependencies
+
+5. useAuth (Custom Hook):
+   - Handles authentication state
+   - Provides user data
+   - Logout function
+
+COMPONENT RE-RENDER OPTIMIZATION:
+
+1. React.memo:
+   - Wraps pure components
+   - CalendarCell, StatsCard, ServiceIcon
+   - Prevents re-render if props unchanged
+
+2. useMemo for expensive calculations:
+   ```javascript
+   const sortedSubscriptions = useMemo(() => {
+     return subscriptions
+       .filter(/* ... */)
+       .sort(/* ... */)
+   }, [subscriptions, sortBy, sortOrder, filters])
+   ```
+
+3. useCallback for handlers:
+   ```javascript
+   const handleCellClick = useCallback((date) => {
+     setSelectedDate(date)
+     setModalOpen(true)
+   }, [])
+   ```
+
+4. Key props on lists:
+   ```javascript
+   {subscriptions.map(sub => (
+     <SubscriptionRow 
+       key={sub._id}  // Stable, unique key
+       subscription={sub} 
+     />
+   ))}
+   ```
+
+GLOBAL STATE FLOW:
+```
+User Action
+    ↓
+Event Handler
+    ↓
+State Update (setState)
+    ↓
+React Re-render
+    ↓
+useEffect Triggered (if dependency changed)
+    ↓
+API Call (if needed)
+    ↓
+State Update with New Data
+    ↓
+React Re-render
+    ↓
+UI Updated
+```
+
+SUBSCRIPTION CRUD FLOW:
+```
+CREATE:
+User fills form → Submit → POST /api/subscriptions 
+→ DB Insert → Response → Update state → Close modal → Show toast
+
+UPDATE:
+Click Edit → Populate form → Submit → PUT /api/subscriptions/:id 
+→ DB Update → Response → Update state → Close modal → Show toast
+
+DELETE (Cancel):
+Click Cancel → Confirmation → POST /api/subscriptions/:id/cancel 
+→ DB Update (status='canceled') → Response → Update state → Show toast
+
+PAUSE:
+Click Pause → POST /api/subscriptions/:id/pause 
+→ DB Update (status='paused') → Response → Update state → Show toast
+
+RESUME:
+Click Resume → POST /api/subscriptions/:id/unpause 
+→ DB Update (status='active') → Response → Update state → Show toast
+```
+
+================================================================================
+                              END OF DOCUMENTATION
+================================================================================
+
+This documentation covers the complete architecture and functionality of the
+Subscription Manager Dashboard. For questions or updates, refer to:
+- Code: app/dashboard/page.js
+- Database Models: lib/models/
+- Utilities: lib/dateUtils.js, lib/services/
+- Components: components/
+
+Last Updated: January 28, 2026
+Version: 2.0

@@ -1,0 +1,5 @@
+/* robots.txt file for Subscription Manager */
+User-agent: *
+Allow: /
+
+Sitemap: https://your-domain.com/sitemap.xml

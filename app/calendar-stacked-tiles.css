@@ -1,0 +1,312 @@
+/* 
+  Enhanced Calendar Cell Styles for Stacked Subscription Tiles
+  
+  This CSS provides additional polish and refinements for the stacked tile layout
+*/
+
+/* Calendar Grid Enhancements */
+.calendar-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 0.5rem;
+  width: 100%;
+}
+
+@media (min-width: 640px) {
+  .calendar-grid {
+    gap: 1rem;
+  }
+}
+
+@media (min-width: 768px) {
+  .calendar-grid {
+    gap: 1rem;
+  }
+}
+
+/* Enhanced Calendar Cell for Stacked Tiles - 3D Effect */
+.calendar-cell {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  padding: 0.5rem;
+  min-height: 80px;
+  height: 100%;
+  aspect-ratio: 1;
+  border-radius: 12px;
+  background: linear-gradient(145deg, 
+    rgba(255, 255, 255, 0.05) 0%, 
+    rgba(0, 0, 0, 0.05) 100%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-top-color: rgba(255, 255, 255, 0.15);
+  border-left-color: rgba(255, 255, 255, 0.12);
+  border-bottom-color: rgba(0, 0, 0, 0.2);
+  border-right-color: rgba(0, 0, 0, 0.15);
+  cursor: pointer;
+  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  overflow: visible;
+  box-shadow: 
+    0 2px 4px rgba(0, 0, 0, 0.1),
+    0 4px 8px rgba(0, 0, 0, 0.05),
+    inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+@media (min-width: 640px) {
+  .calendar-cell {
+    padding: 0.75rem;
+    min-height: 100px;
+    border-radius: 14px;
+  }
+}
+
+@media (min-width: 768px) {
+  .calendar-cell {
+    padding: 1rem;
+    min-height: 120px;
+    border-radius: 16px;
+  }
+}
+
+/* Hover Effects - Enhanced 3D */
+.calendar-cell:hover {
+  transform: translateY(-4px) scale(1.02);
+  box-shadow: 
+    0 12px 28px rgba(0, 0, 0, 0.2),
+    0 8px 16px rgba(0, 0, 0, 0.1),
+    inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  border-color: var(--primary);
+  border-top-color: rgba(59, 130, 246, 0.5);
+  border-left-color: rgba(59, 130, 246, 0.4);
+}
+
+/* Today Highlight with Gradient - 3D */
+.calendar-cell.today-highlight {
+  background: linear-gradient(145deg, 
+    rgba(59, 130, 246, 0.15) 0%, 
+    rgba(59, 130, 246, 0.05) 100%
+  );
+  border: 2px solid var(--primary);
+  border-top-color: rgba(96, 165, 250, 0.8);
+  border-left-color: rgba(96, 165, 250, 0.6);
+  border-bottom-color: rgba(37, 99, 235, 0.8);
+  border-right-color: rgba(37, 99, 235, 0.6);
+  box-shadow: 
+    0 4px 12px rgba(59, 130, 246, 0.3),
+    0 2px 4px rgba(59, 130, 246, 0.2),
+    inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    0 0 0 3px rgba(59, 130, 246, 0.1);
+}
+
+.calendar-cell.today-highlight::after {
+  content: '';
+  position: absolute;
+  top: 0.5rem;
+  right: 0.5rem;
+  width: 8px;
+  height: 8px;
+  background: var(--primary);
+  border-radius: 50%;
+  animation: pulse-glow 2s ease-in-out infinite;
+}
+
+/* Active/Pressed State - 3D Push Effect */
+.calendar-cell:active {
+  transform: translateY(0) scale(0.98);
+  box-shadow: 
+    0 2px 4px rgba(0, 0, 0, 0.15),
+    inset 0 2px 4px rgba(0, 0, 0, 0.1);
+}
+
+@keyframes pulse-glow {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+    box-shadow: 0 0 0 0 rgba(59, 130, 246, 0.7);
+  }
+  50% {
+    opacity: 0.7;
+    transform: scale(1.1);
+    box-shadow: 0 0 0 8px rgba(59, 130, 246, 0);
+  }
+}
+
+/* Subscription Status Colors */
+.calendar-cell.has-subscriptions.border-red-500 {
+  border-color: rgba(239, 68, 68, 0.5);
+  background: rgba(239, 68, 68, 0.03);
+}
+
+.calendar-cell.has-subscriptions.border-yellow-500 {
+  border-color: rgba(234, 179, 8, 0.5);
+  background: rgba(234, 179, 8, 0.03);
+}
+
+.calendar-cell.has-subscriptions.border-blue-500 {
+  border-color: rgba(59, 130, 246, 0.5);
+  background: rgba(59, 130, 246, 0.03);
+}
+
+/* Status Dot Positioning */
+.status-dot {
+  position: absolute;
+  top: 0.25rem;
+  left: 0.25rem;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  z-index: 10;
+}
+
+.status-dot.status-overdue {
+  background: #EF4444;
+  box-shadow: 0 0 8px rgba(239, 68, 68, 0.5);
+}
+
+.status-dot.status-due-soon {
+  background: #F59E0B;
+  box-shadow: 0 0 8px rgba(245, 158, 11, 0.5);
+}
+
+.status-dot.status-upcoming {
+  background: #3B82F6;
+  box-shadow: 0 0 8px rgba(59, 130, 246, 0.5);
+}
+
+/* Canceled Subscription Indicator */
+.calendar-cell.has-canceled::before {
+  content: '';
+  position: absolute;
+  bottom: 0.25rem;
+  left: 0.25rem;
+  width: 6px;
+  height: 6px;
+  background: rgba(239, 68, 68, 0.7);
+  border-radius: 50%;
+  z-index: 10;
+}
+
+/* Tile Container Centering */
+.calendar-cell > .flex-1 {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* Empty Cell States */
+.calendar-cell-empty {
+  width: 100%;
+  aspect-ratio: 1;
+  min-height: 80px;
+  background: transparent;
+  border: none;
+  pointer-events: none;
+  visibility: hidden;
+}
+
+@media (min-width: 640px) {
+  .calendar-cell-empty {
+    min-height: 100px;
+  }
+}
+
+@media (min-width: 768px) {
+  .calendar-cell-empty {
+    min-height: 120px;
+  }
+}
+
+/* Print Optimization */
+@media print {
+  .calendar-cell {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+  
+  .calendar-cell:hover {
+    transform: none;
+    box-shadow: none;
+  }
+  
+  .subscription-tile-wrapper::before {
+    display: none;
+  }
+}
+
+/* Accessibility Enhancements */
+.calendar-cell:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+/* Loading State */
+.calendar-cell.loading {
+  pointer-events: none;
+  opacity: 0.6;
+}
+
+.calendar-cell.loading::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 20px;
+  height: 20px;
+  margin: -10px 0 0 -10px;
+  border: 2px solid var(--primary);
+  border-top-color: transparent;
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Dark Mode Specific Adjustments */
+@media (prefers-color-scheme: dark) {
+  .calendar-cell {
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+  }
+  
+  .calendar-cell:hover {
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4), 0 4px 8px rgba(0, 0, 0, 0.2);
+  }
+  
+  .subscription-tile-wrapper {
+    box-shadow: 
+      0 4px 12px rgba(0, 0, 0, 0.3), 
+      0 1px 4px rgba(0, 0, 0, 0.2),
+      inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  }
+}
+
+/* High Contrast Mode Support */
+@media (prefers-contrast: high) {
+  .calendar-cell {
+    border-width: 2px;
+  }
+  
+  .subscription-tile-wrapper {
+    border-width: 3px;
+  }
+}
+
+/* Reduced Motion Support */
+@media (prefers-reduced-motion: reduce) {
+  .calendar-cell,
+  .subscription-tile,
+  .subscription-tile-wrapper {
+    transition: none;
+    animation: none;
+  }
+  
+  .calendar-cell.today-highlight::after {
+    animation: none;
+  }
+}
